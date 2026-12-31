@@ -11,5 +11,10 @@ class Settings(BaseSettings):
     embedding_model: str = "voyage-3.5-lite"
     embedding_dim: int = 1024  # must match EMBEDDING_DIM in models.py and the migration
 
+    # Claude writes the answers.
+    anthropic_api_key: str = ""
+    answer_model: str = "claude-haiku-5-5"
+    top_k: int = 5  # how many chunks to retrieve per question
+
 
 settings = Settings()

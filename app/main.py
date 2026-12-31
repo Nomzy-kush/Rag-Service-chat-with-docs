@@ -5,7 +5,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import models
 from app.db import get_session
 from app.ingest import ingest_source
-from app.schemas import SourceCreate, SourceRead
+from app.llm import answer_question
+from app.retrieval import search_chunks
+from app.schemas import (
+    Citation,
+    QueryRequest,
+    QueryResponse,
+    SourceCreate,
+    SourceRead,
+)
 
 app = FastAPI(title="rag-service")
 
@@ -46,6 +54,32 @@ async def get_source(source_id: int, session: AsyncSession = Depends(get_session
     if source is None:
         raise HTTPException(status_code=404, detail="Source not found")
     return await _source_read(session, source)
+
+
+@app.post("/query", response_model=QueryResponse)
+async def query(body: QueryRequest, session: AsyncSession = Depends(get_session)):
+    chunks = await search_chunks(session, body.question)
+    if not chunks:
+        return QueryResponse(
+            answer="There's nothing indexed yet to answer from. Add a source first.",
+            citations=[],
+        )
+
+    try:
+        answer = await answer_question(body.question, chunks)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Answer generation failed: {exc}") from exc
+
+    citations = [
+        Citation(
+            number=i,
+            document_title=chunk.document.title,
+            source_url=chunk.document.uri or "",
+            snippet=chunk.content[:200],
+        )
+        for i, chunk in enumerate(chunks, start=1)
+    ]
+    return QueryResponse(answer=answer, citations=citations)
 
 
 async def _source_read(session: AsyncSession, source: models.Source) -> SourceRead:
